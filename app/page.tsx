@@ -81,20 +81,67 @@ interface DiffSectionProps {
   subtitle: string;
   items: string[];
   accent: "a" | "b";
+  storageKey: string;
 }
-function DiffSection({ title, subtitle, items, accent }: DiffSectionProps) {
+function DiffSection({ title, subtitle, items, accent, storageKey }: DiffSectionProps) {
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [hideChecked, setHideChecked] = useState(false);
+
+  const toggle = useCallback((username: string) => {
+    setChecked((prev) => ({ ...prev, [username]: !prev[username] }));
+  }, []);
+
+  const visible = useMemo(() => {
+    if (!hideChecked) return items;
+    return items.filter((u) => !checked[u]);
+  }, [items, checked, hideChecked]);
+
+  const checkedCount = useMemo(
+    () => items.filter((u) => checked[u]).length,
+    [items, checked]
+  );
+
   if (!items.length) return null;
+
   return (
     <div className={`diff-card diff-${accent}`}>
       <div className="diff-header">
-        <h3 className="diff-title">{title}</h3>
+        <div className="diff-header-top">
+          <h3 className="diff-title">{title}</h3>
+          <span className="diff-count">{items.length}</span>
+        </div>
         <span className="diff-sub">{subtitle}</span>
-        <span className="diff-count">{items.length}</span>
+        <div className="diff-filter">
+          <label className="filter-toggle">
+            <input
+              type="checkbox"
+              checked={hideChecked}
+              onChange={(e) => setHideChecked(e.target.checked)}
+            />
+            <span className="filter-toggle-text">
+              Hide ticked ({checkedCount} ticked)
+            </span>
+          </label>
+        </div>
       </div>
-      <div className="pill-grid">
-        {items.map((u: string) => (
-          <AccountPill key={u} username={u} highlight />
+      <div className="row-list">
+        {visible.map((u: string) => (
+          <div key={u} className="account-row">
+            <AccountPill username={u} highlight />
+            <label className="row-checkbox">
+              <input
+                type="checkbox"
+                checked={!!checked[u]}
+                onChange={() => toggle(u)}
+                aria-label={`Mark ${u}`}
+              />
+              <span className="checkbox-custom" />
+            </label>
+          </div>
         ))}
+        {visible.length === 0 && (
+          <div className="empty-filter">All items are ticked.</div>
+        )}
       </div>
     </div>
   );
@@ -134,7 +181,7 @@ function ListCol({ label, dotClass, items }: ListColProps) {
       </div>
       <div className="list-scroll">
         {items.map((u: string) => (
-          <span key={u} className="list-item">@{u}</span>
+          <div key={u} className="list-item">@{u}</div>
         ))}
       </div>
     </div>
@@ -378,14 +425,18 @@ export default function InstagramAnalyzer() {
         .list-item {
           display: block;
           font-family: var(--font-mono);
-          font-size: 12px;
-          color: var(--muted);
-          padding: 4px 8px;
+          font-size: 13px;
+          color: var(--text);
+          padding: 6px 10px;
           border-radius: 4px;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
           user-select: text;
+          line-height: 1.4;
+        }
+        .list-item:hover {
+          background: rgba(255,255,255,0.04);
         }
 
         /* ── results / diff ── */
@@ -411,6 +462,7 @@ export default function InstagramAnalyzer() {
         .diff-row {
           display: flex;
           gap: 20px;
+          align-items: flex-start;
         }
         .diff-card {
           flex: 1;
@@ -425,9 +477,13 @@ export default function InstagramAnalyzer() {
           padding: 18px 20px;
           border-bottom: 1px solid var(--border);
           display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .diff-header-top {
+          display: flex;
           align-items: center;
           gap: 10px;
-          flex-wrap: wrap;
         }
         .diff-title {
           font-size: 14px;
@@ -448,18 +504,130 @@ export default function InstagramAnalyzer() {
         }
         .diff-a .diff-count { color: var(--accent-a); }
         .diff-b .diff-count { color: var(--accent-b); }
-        .pill-grid {
-          padding: 16px;
-          max-height: 360px;
+
+        /* ── filter toggle ── */
+        .diff-filter {
+          padding-top: 8px;
+          border-top: 1px solid var(--border);
+        }
+        .filter-toggle {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          cursor: pointer;
+          font-family: var(--font-mono);
+          font-size: 11px;
+          color: var(--muted);
+          user-select: none;
+          transition: color .15s;
+        }
+        .filter-toggle:hover { color: var(--text); }
+        .filter-toggle input {
+          appearance: none;
+          -webkit-appearance: none;
+          width: 14px;
+          height: 14px;
+          border: 1.5px solid rgba(255,255,255,0.25);
+          border-radius: 3px;
+          background: transparent;
+          cursor: pointer;
+          position: relative;
+          flex-shrink: 0;
+          transition: all .15s;
+        }
+        .filter-toggle input:checked {
+          background: var(--text);
+          border-color: var(--text);
+        }
+        .filter-toggle input:checked::after {
+          content: '';
+          position: absolute;
+          left: 3px;
+          top: 0px;
+          width: 5px;
+          height: 9px;
+          border: solid var(--bg);
+          border-width: 0 2px 2px 0;
+          transform: rotate(45deg);
+        }
+
+        /* ── row list (one chip per row + checkbox) ── */
+        .row-list {
+          padding: 8px;
+          max-height: 600px;
           overflow-y: auto;
           display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
+          flex-direction: column;
+          gap: 2px;
         }
+        .account-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 6px 10px;
+          border-radius: 8px;
+          transition: background .15s;
+        }
+        .account-row:hover {
+          background: rgba(255,255,255,0.03);
+        }
+        .row-checkbox {
+          display: inline-flex;
+          align-items: center;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .row-checkbox input {
+          position: absolute;
+          opacity: 0;
+          pointer-events: none;
+        }
+        .checkbox-custom {
+          width: 18px;
+          height: 18px;
+          border: 1.5px solid rgba(255,255,255,0.25);
+          border-radius: 4px;
+          background: transparent;
+          display: inline-block;
+          position: relative;
+          transition: all .15s;
+        }
+        .row-checkbox:hover .checkbox-custom {
+          border-color: rgba(255,255,255,0.5);
+        }
+        .diff-a .row-checkbox input:checked + .checkbox-custom {
+          background: var(--accent-a);
+          border-color: var(--accent-a);
+        }
+        .diff-b .row-checkbox input:checked + .checkbox-custom {
+          background: var(--accent-b);
+          border-color: var(--accent-b);
+        }
+        .row-checkbox input:checked + .checkbox-custom::after {
+          content: '';
+          position: absolute;
+          left: 5px;
+          top: 1px;
+          width: 5px;
+          height: 10px;
+          border: solid white;
+          border-width: 0 2px 2px 0;
+          transform: rotate(45deg);
+        }
+
+        .empty-filter {
+          padding: 24px;
+          text-align: center;
+          font-family: var(--font-mono);
+          font-size: 11px;
+          color: var(--muted);
+        }
+
         .pill {
           display: inline-block;
           font-family: var(--font-mono);
-          font-size: 11.5px;
+          font-size: 12px;
           padding: 5px 10px;
           border-radius: 20px;
           text-decoration: none;
@@ -467,6 +635,9 @@ export default function InstagramAnalyzer() {
           color: var(--muted);
           transition: background .15s, color .15s;
           white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 100%;
         }
         .pill:hover { background: var(--pill-bg-hover); color: var(--text); }
         .diff-a .pill-highlight { background: rgba(232,71,106,0.12); color: #ef8097; }
@@ -609,12 +780,14 @@ export default function InstagramAnalyzer() {
                   subtitle="but you don't follow them back"
                   items={notFollowingBack}
                   accent="a"
+                  storageKey="notFollowingBack"
                 />
                 <DiffSection
                   title="You follow them"
                   subtitle="but they don't follow you back"
                   items={notFollowedBack}
                   accent="b"
+                  storageKey="notFollowedBack"
                 />
               </div>
             </>
