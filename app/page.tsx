@@ -126,7 +126,7 @@ function DiffSection({ title, subtitle, items, accent, storageKey }: DiffSection
       </div>
       <div className="row-list">
         {visible.map((u: string) => (
-          <div key={u} className="account-row">
+          <div key={u} className={`account-row ${checked[u] ? "checked" : ""}`}>
             <AccountPill username={u} highlight />
             <label className="row-checkbox">
               <input
@@ -420,20 +420,21 @@ export default function InstagramAnalyzer() {
           padding: 12px;
           display: flex;
           flex-direction: column;
-          gap: 2px;
+          gap: 4px;
         }
         .list-item {
           display: block;
           font-family: var(--font-mono);
           font-size: 13px;
           color: var(--text);
-          padding: 6px 10px;
-          border-radius: 4px;
+          padding: 10px 12px;
+          border-radius: 6px;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
           user-select: text;
-          line-height: 1.4;
+          line-height: 1.6;
+          min-height: 36px;
         }
         .list-item:hover {
           background: rgba(255,255,255,0.04);
@@ -568,9 +569,30 @@ export default function InstagramAnalyzer() {
           padding: 6px 10px;
           border-radius: 8px;
           transition: background .15s;
+          position: relative;
         }
         .account-row:hover {
           background: rgba(255,255,255,0.03);
+        }
+        /* strike-through line across the whole row when checked */
+        .account-row.checked .pill {
+          text-decoration: line-through;
+          text-decoration-thickness: 1.5px;
+          opacity: 0.45;
+        }
+        .account-row.checked::after {
+          content: '';
+          position: absolute;
+          left: 10px;
+          right: 10px;
+          top: 50%;
+          height: 1.5px;
+          background: rgba(255,255,255,0.35);
+          pointer-events: none;
+          transform: translateY(-50%);
+        }
+        .account-row.checked {
+          opacity: 0.65;
         }
         .row-checkbox {
           display: inline-flex;
