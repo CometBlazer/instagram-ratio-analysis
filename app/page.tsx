@@ -1,5 +1,69 @@
 "use client";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useSyncExternalStore } from "react";
+
+// ─── snapshot persistence (local) ──────────────────────────────────────────────
+interface Snapshot {
+  id: string;
+  savedAt: number;
+  list: string[];
+}
+const SNAP_KEY = "ig-ratio-snapshots-v1";
+
+function loadSnapshots(): Snapshot[] {
+  try {
+    const raw = localStorage.getItem(SNAP_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(
+      (s): s is Snapshot =>
+        s && typeof s.id === "string" && typeof s.savedAt === "number" && Array.isArray(s.list)
+    );
+  } catch {
+    return [];
+  }
+}
+function persistSnapshots(snaps: Snapshot[]) {
+  try {
+    localStorage.setItem(SNAP_KEY, JSON.stringify(snaps));
+  } catch {
+    /* storage unavailable / quota — ignore */
+  }
+}
+
+// External store wrapper so components can read localStorage via useSyncExternalStore
+// (handles SSR + hydration without setState-in-effect).
+const EMPTY_SNAPS: Snapshot[] = [];
+let snapCache: Snapshot[] | null = null;
+const snapSubs = new Set<() => void>();
+
+function snapSubscribe(cb: () => void): () => void {
+  snapSubs.add(cb);
+  return () => {
+    snapSubs.delete(cb);
+  };
+}
+function snapGetSnapshot(): Snapshot[] {
+  if (snapCache === null) snapCache = loadSnapshots();
+  return snapCache;
+}
+function snapGetServerSnapshot(): Snapshot[] {
+  return EMPTY_SNAPS;
+}
+function setSnapshotsStore(next: Snapshot[]) {
+  snapCache = next;
+  persistSnapshots(next);
+  snapSubs.forEach((cb) => cb());
+}
+function formatStamp(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 function parseFollowers(raw: string): string[] | null {
@@ -143,6 +207,121 @@ function DiffSection({ title, subtitle, items, accent, storageKey }: DiffSection
           <div className="empty-filter">All items are ticked.</div>
         )}
       </div>
+    </div>
+  );
+}
+
+// Compare the current "no longer following back" list against a saved snapshot
+// and surface only the people who newly appeared since then. Snapshots live in
+// localStorage so previous versions persist across visits, all on-device.
+function SnapshotComparison({ current }: { current: string[] }) {
+  const snapshots = useSyncExternalStore(
+    snapSubscribe,
+    snapGetSnapshot,
+    snapGetServerSnapshot
+  );
+  // Empty/stale selection falls back to the newest snapshot — no effect needed.
+  const [chosenId, setChosenId] = useState<string>("");
+  const baseline = useMemo(
+    () => snapshots.find((s) => s.id === chosenId) ?? snapshots[0] ?? null,
+    [snapshots, chosenId]
+  );
+
+  const save = useCallback(() => {
+    const snap: Snapshot = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      savedAt: Date.now(),
+      list: current,
+    };
+    setSnapshotsStore([snap, ...snapshots].slice(0, 20));
+    setChosenId(snap.id);
+  }, [current, snapshots]);
+
+  const remove = useCallback(
+    (id: string) => {
+      const next = snapshots.filter((s) => s.id !== id);
+      setSnapshotsStore(next);
+      setChosenId(next[0]?.id ?? "");
+    },
+    [snapshots]
+  );
+
+  const newArrivals = useMemo(() => {
+    if (!baseline) return [];
+    const prev = new Set(baseline.list);
+    return current.filter((u) => !prev.has(u));
+  }, [current, baseline]);
+
+  return (
+    <div className="snap-card">
+      <div className="snap-head">
+        <div>
+          <h3 className="snap-title">Track new arrivals</h3>
+          <span className="snap-sub">
+            Newcomers to “you follow them but they don&apos;t follow you back”, vs a saved snapshot
+          </span>
+        </div>
+        <button className="snap-save" onClick={save}>
+          Save snapshot ({current.length})
+        </button>
+      </div>
+
+      {snapshots.length === 0 ? (
+        <div className="snap-empty">
+          No snapshots yet. Save one now, then come back after re-exporting your data to see who
+          newly stopped following you back.
+        </div>
+      ) : (
+        <>
+          <div className="snap-controls">
+            <label className="snap-label">Compare against</label>
+            <select
+              className="snap-select"
+              value={baseline?.id ?? ""}
+              onChange={(e) => setChosenId(e.target.value)}
+            >
+              {snapshots.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {formatStamp(s.savedAt)} · {s.list.length}
+                </option>
+              ))}
+            </select>
+            {baseline && (
+              <button
+                className="snap-delete"
+                onClick={() => remove(baseline.id)}
+                title="Delete this snapshot"
+              >
+                Delete
+              </button>
+            )}
+          </div>
+
+          <div className="snap-result">
+            <div className="snap-result-head">
+              <span className="snap-arrivals-n">{newArrivals.length}</span>
+              <span className="snap-arrivals-label">
+                new since {baseline ? formatStamp(baseline.savedAt) : "—"}
+              </span>
+              {newArrivals.length > 0 && <CopyButton items={newArrivals} />}
+            </div>
+            {newArrivals.length > 0 ? (
+              <div className="row-list">
+                {newArrivals.map((u) => (
+                  <div key={u} className="account-row">
+                    <AccountPill username={u} highlight />
+                    <span className="snap-new-tag">NEW</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="snap-empty">
+                Nobody new has appeared since this snapshot.
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -711,6 +890,121 @@ export default function InstagramAnalyzer() {
         .chip-b strong { color: var(--accent-b); }
         .chip-m strong { color: #50d890; }
 
+        /* ── snapshot comparison ── */
+        .snap-card {
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-top: 3px solid var(--accent-warn);
+          border-radius: var(--radius);
+          padding: 20px;
+          margin-bottom: 28px;
+        }
+        .snap-head {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 16px;
+          flex-wrap: wrap;
+        }
+        .snap-title { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+        .snap-sub {
+          font-family: var(--font-mono);
+          font-size: 11px;
+          color: var(--muted);
+        }
+        .snap-save {
+          background: rgba(240,165,0,0.12);
+          border: 1px solid rgba(240,165,0,0.3);
+          border-radius: 8px;
+          color: var(--accent-warn);
+          font-family: var(--font-mono);
+          font-size: 12px;
+          font-weight: 500;
+          padding: 9px 14px;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: background .15s;
+        }
+        .snap-save:hover { background: rgba(240,165,0,0.22); }
+        .snap-empty {
+          margin-top: 16px;
+          padding: 18px;
+          background: rgba(0,0,0,0.25);
+          border-radius: 8px;
+          font-family: var(--font-mono);
+          font-size: 11.5px;
+          line-height: 1.7;
+          color: var(--muted);
+        }
+        .snap-controls {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+          margin-top: 18px;
+        }
+        .snap-label {
+          font-family: var(--font-mono);
+          font-size: 11px;
+          color: var(--muted);
+          text-transform: uppercase;
+          letter-spacing: .1em;
+        }
+        .snap-select {
+          background: rgba(0,0,0,0.3);
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          color: var(--text);
+          font-family: var(--font-mono);
+          font-size: 12px;
+          padding: 8px 10px;
+          cursor: pointer;
+          outline: none;
+        }
+        .snap-select:focus { border-color: var(--border-hover); }
+        .snap-delete {
+          background: transparent;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          color: var(--muted);
+          font-family: var(--font-mono);
+          font-size: 11px;
+          padding: 7px 12px;
+          cursor: pointer;
+          transition: color .15s, border-color .15s;
+        }
+        .snap-delete:hover { color: var(--accent-a); border-color: rgba(232,71,106,0.4); }
+        .snap-result { margin-top: 16px; }
+        .snap-result-head {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding-bottom: 6px;
+        }
+        .snap-arrivals-n {
+          font-family: var(--font-mono);
+          font-size: 22px;
+          font-weight: 700;
+          color: var(--accent-warn);
+        }
+        .snap-arrivals-label {
+          font-family: var(--font-mono);
+          font-size: 12px;
+          color: var(--muted);
+          flex: 1;
+        }
+        .snap-new-tag {
+          font-family: var(--font-mono);
+          font-size: 9px;
+          font-weight: 700;
+          letter-spacing: .12em;
+          color: var(--accent-warn);
+          background: rgba(240,165,0,0.14);
+          padding: 3px 7px;
+          border-radius: 20px;
+          flex-shrink: 0;
+        }
+
         /* ── copy button ── */
         .copy-btn {
           background: rgba(255,255,255,0.06);
@@ -795,6 +1089,8 @@ export default function InstagramAnalyzer() {
                   mutuals
                 </div>
               </div>
+
+              <SnapshotComparison current={notFollowedBack} />
 
               <div className="diff-row">
                 <DiffSection
