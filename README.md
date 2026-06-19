@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Instagram Follower Analyzer
+
+A small Next.js tool that compares your exported Instagram **followers** and **following** lists to show who doesn't follow you back, who you don't follow back, and your mutuals. Everything runs in the browser — your data is never uploaded.
+
+> Demo coming soon.
+
+## Features
+
+- Paste the JSON files from an Instagram data export and get an instant breakdown.
+- See three buckets: followers you don't follow back, accounts that don't follow you back, and mutuals.
+- Tick off accounts as you review them, and optionally hide the ones you've handled.
+- **Snapshot history:** save the "not following you back" list on-device, then compare a later export against it to see exactly who newly appeared.
+- Copy any list to the clipboard, or open a profile directly from a username.
+
+## Tech Stack
+
+- [Next.js](https://nextjs.org/) (App Router) + React
+- TypeScript
+- Plain CSS with `next/font` (Syne + JetBrains Mono)
+- Browser `localStorage` for snapshot history — no backend, no database
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+
+- Node.js 18.18+ (or 20+) and npm
+
+### Installation
+
+```bash
+git clone <repo-url>
+cd instagram-ratio-analysis
+npm install
+```
+
+### Running Locally
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Other scripts:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run lint    # ESLint
+npm run build   # production build
+npm start       # serve the production build
+```
 
-## Learn More
+## Usage
 
-To learn more about Next.js, take a look at the following resources:
+1. In Instagram, request a data export (**Settings → Accounts Center → Your information and permissions → Download your information**) and choose JSON format.
+2. From the export, open `followers_1.json` and `following.json`.
+3. Paste each file's contents into the matching box in the app.
+4. Review the breakdown. To track changes over time, click **Save snapshot**; on a future export, the app highlights anyone who newly stopped following you back.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project Structure
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```text
+.
+├── app/
+│   ├── layout.tsx      # Root layout, fonts, metadata
+│   ├── page.tsx        # Main page: input, analysis, results
+│   └── globals.css     # All styles
+├── components/         # Presentational + interactive UI pieces
+├── lib/
+│   ├── instagram.ts    # JSON parsing and follower/following comparison
+│   └── snapshots.ts    # localStorage-backed snapshot store
+└── public/
+```
 
-## Deploy on Vercel
+## What I Learned
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- Modeling the follower/following comparison as small, pure functions makes the core logic easy to read and test.
+- Reading `localStorage` from React without hydration mismatches by using `useSyncExternalStore` instead of an effect.
+- Splitting a single large page component into focused components and a `lib/` layer improves readability and reuse.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Future Improvements
+
+- Add automated tests for the parsing and comparison logic in `lib/`.
+- Support direct file upload (and `.zip`) instead of copy-paste.
+- Let users export the new-arrivals list, not just copy it.
+- Deploy a public demo.
+
+## License
+
+Released under the [MIT License](LICENSE).
